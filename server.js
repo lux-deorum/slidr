@@ -6,6 +6,8 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const QRCode = require('./vendor/qrcode');
+const QRErrorCorrectLevel = require('./vendor/qrcode/QRErrorCorrectLevel');
 
 const PORT = process.env.PORT || 3000;
 const INDEX_HTML = fs.readFileSync(path.join(__dirname, 'public', 'index.html'));
@@ -20,6 +22,20 @@ const newCode = () => {
 };
 const newId = () => crypto.randomBytes(6).toString('hex');
 const clip = (v, n) => String(v ?? '').trim().slice(0, n);
+const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+// ---------- QR codes ----------
+
+function qrSvg(text) {
+  const qr = new QRCode(-1, QRErrorCorrectLevel.M);
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount(), m = 4, size = n + m * 2;
+  let d = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c + m} ${r + m}h1v1h-1z`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges">` +
+    `<rect width="${size}" height="${size}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
 
 // ---------- data helpers ----------
 
@@ -40,11 +56,12 @@ function cleanQuestion(q) {
 function createSession({ code, key, title, questions }) {
   const s = {
     code, key,
-    title: clip(title, 100) || 'My session',
+    title: clip(title, 100) || 'Untitled session',
     questions: [],
     qa: [],
     current: null,        // what the screen view shows: null | {kind:'q'|'qa', id}
     clients: new Set(),
+    created: Date.now(),
     touched: Date.now(),
   };
   for (const q of Array.isArray(questions) ? questions.slice(0, 100) : []) {
@@ -61,6 +78,15 @@ const counts = q => {
   return a;
 };
 
+// Audience questions: each voter can give +1 or -1 once.
+function qaItem(x, voter) {
+  let up = 0, down = 0;
+  for (const v of x.votes.values()) v > 0 ? up++ : down++;
+  const item = { id: x.id, text: x.text, name: x.name, answered: x.answered, ts: x.ts, up, down, score: up - down };
+  if (voter !== undefined) item.myVote = x.votes.get(voter) || 0;
+  return item;
+}
+
 function presenterView(s) {
   return {
     code: s.code, title: s.title, current: s.current,
@@ -68,7 +94,7 @@ function presenterView(s) {
       id: q.id, text: q.text, type: q.type, options: q.options, correct: q.correct,
       status: q.status, counts: counts(q), total: q.votes.size,
     })),
-    qa: s.qa,
+    qa: s.qa.map(x => qaItem(x)),
   };
 }
 
@@ -86,6 +112,7 @@ function participantView(s, voter) {
         correct: closed && q.type === 'quiz' ? q.correct : null,
       };
     }),
+    qa: s.qa.map(x => qaItem(x, voter)),
   };
 }
 
@@ -102,6 +129,12 @@ function notify(s, who, voter) {
   for (const c of s.clients) {
     if (who === 'all' || c.role === 'presenter' || (voter && c.voter === voter)) send(c, s);
   }
+}
+
+function endSession(s) {
+  sessions.delete(s.code);
+  for (const c of s.clients) { c.res.write('data: {"ended":true}\n\n'); c.res.end(); }
+  s.clients.clear();
 }
 
 function openEvents(req, res, s, url) {
@@ -155,11 +188,27 @@ const server = http.createServer(async (req, res) => {
   const parts = url.pathname.split('/').filter(Boolean);
 
   try {
-    // Everything that isn't /api is the single-page app.
+    // QR code image for any short text (used for the join links).
+    if (url.pathname === '/qr.svg') {
+      const text = clip(url.searchParams.get('text'), 300);
+      if (!text) return json(res, 400, { error: 'Missing text' });
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' });
+      return res.end(qrSvg(text));
+    }
+
+    // Everything else that isn't /api is the single-page app.
     if (parts[0] !== 'api') {
       if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'Method not allowed' });
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
       return res.end(INDEX_HTML);
+    }
+
+    // All current sessions (visible to everyone; no presenter keys).
+    if (parts[1] === 'sessions' && parts.length === 2 && req.method === 'GET') {
+      const list = [...sessions.values()]
+        .sort((a, b) => b.created - a.created)
+        .map(s => ({ code: s.code, title: s.title, created: s.created, people: [...s.clients].filter(c => c.role === 'participant').length }));
+      return json(res, 200, { sessions: list });
     }
 
     // Create a session, or reconnect/restore one (the presenter's browser keeps a copy of the setup,
@@ -170,14 +219,19 @@ const server = http.createServer(async (req, res) => {
       const existing = code && sessions.get(code);
       if (existing) {
         if (existing.key !== b.key) return json(res, 403, { error: 'That code belongs to another session.' });
-        return json(res, 200, { code, key: existing.key });
+        return json(res, 200, { code, key: existing.key, title: existing.title });
       }
       if (code && /^[A-Z2-9]{5}$/.test(code) && typeof b.key === 'string' && b.key.length >= 16) {
-        createSession({ code, key: clip(b.key, 64), title: b.title, questions: b.questions });
-        return json(res, 200, { code, key: b.key, restored: true });
+        const s = createSession({ code, key: clip(b.key, 64), title: b.title, questions: b.questions });
+        return json(res, 200, { code, key: s.key, title: s.title, restored: true });
       }
-      const s = createSession({ code: newCode(), key: crypto.randomBytes(16).toString('hex'), title: b.title, questions: b.questions });
-      return json(res, 200, { code: s.code, key: s.key });
+      const title = clip(b.title, 100);
+      if (!title) throw new Error('Give your session a name.');
+      if ([...sessions.values()].some(x => sameName(x.title, title))) {
+        return json(res, 409, { error: `A session named “${title}” already exists. Pick another name.` });
+      }
+      const s = createSession({ code: newCode(), key: crypto.randomBytes(16).toString('hex'), title, questions: b.questions });
+      return json(res, 200, { code: s.code, key: s.key, title: s.title });
     }
 
     const s = sessions.get(clip(parts[1], 10).toUpperCase());
@@ -206,8 +260,19 @@ const server = http.createServer(async (req, res) => {
       const text = clip(b.text, 500);
       if (!text) throw new Error('Your question is empty.');
       if (s.qa.length >= 2000) return json(res, 429, { error: 'This session has reached its question limit.' });
-      s.qa.push({ id: newId(), text, name: clip(b.name, 60), answered: false, ts: Date.now() });
-      notify(s, 'presenter');
+      s.qa.push({ id: newId(), text, name: clip(b.name, 60), answered: false, ts: Date.now(), votes: new Map() });
+      notify(s, 'all');
+      return json(res, 200, { ok: true });
+    }
+
+    if (action === 'qavote') {
+      const item = s.qa.find(x => x.id === b.id);
+      if (!item) return json(res, 404, { error: 'That question was removed.' });
+      const voter = clip(b.voter, 64);
+      const value = Number(b.value);
+      if (!voter || ![1, -1, 0].includes(value)) throw new Error('Invalid vote');
+      if (value === 0) item.votes.delete(voter); else item.votes.set(voter, value);
+      notify(s, 'all');
       return json(res, 200, { ok: true });
     }
 
@@ -260,7 +325,15 @@ const server = http.createServer(async (req, res) => {
         const item = s.qa.find(x => x.id === b.id);
         if (!item) throw new Error('Question not found');
         item.answered = !item.answered;
-        notify(s, 'presenter');
+        notify(s, 'all');
+        break;
+      }
+      case 'qadelete': {
+        const item = s.qa.find(x => x.id === b.id);
+        if (!item) throw new Error('Question not found');
+        s.qa = s.qa.filter(x => x !== item);
+        if (isCurrent(item.id)) s.current = null;
+        notify(s, 'all');
         break;
       }
       case 'screen': {
@@ -272,6 +345,9 @@ const server = http.createServer(async (req, res) => {
         notify(s, 'presenter');
         break;
       }
+      case 'end':
+        endSession(s);
+        break;
       default:
         return json(res, 404, { error: 'Unknown action' });
     }

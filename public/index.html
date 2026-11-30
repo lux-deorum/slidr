@@ -9,8 +9,10 @@
 @media (prefers-color-scheme:dark){:root{--bg:#111318;--card:#1b1e25;--ink:#eceef2;--muted:#9aa1ad;--line:#2b2f38;--accent:#6c8cff;--accent-ink:#0b0d12;--good:#51cf66;--bad:#ff6b6b;--live:#ff922b;--track:#262a33}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--accent)}
 .view{display:none;max-width:860px;margin:0 auto;padding:20px 16px 60px}
 .view.on{display:block}
+#sessions.on{max-width:1100px}
 h1{font-size:26px;margin:4px 0}
 h2{font-size:19px;margin:0}
 h3{font-size:18px;margin:10px 0}
@@ -21,6 +23,7 @@ h3{font-size:18px;margin:10px 0}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0}
 button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:9px 14px;cursor:pointer}
 button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+button.danger{color:var(--bad)}
 button.link{border:0;background:none;color:var(--accent);padding:4px 2px}
 button:disabled{opacity:.4;cursor:default}
 input[type=text],textarea{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
@@ -39,9 +42,12 @@ label{font-weight:600}
 .dot.off{background:var(--bad)}
 .code{font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:.12em;font-weight:800}
 .code-input{font-size:28px;text-transform:uppercase;text-align:center}
-.joinbox{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.qr{display:block;background:#fff;border-radius:8px;image-rendering:pixelated}
+.joinbox{display:flex;align-items:center;gap:16px}
+.joinbox .grow{flex:1;min-width:0}
+.joinbox .qr{width:104px;height:104px;flex:none}
 .join-url{font-size:18px;font-weight:600;word-break:break-all}
-.join-code{font-size:36px}
+.join-code{font-size:32px}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:14px 0 4px}
 .tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:10px 12px;color:var(--muted)}
 .tabs button.on{color:var(--ink);border-color:var(--accent);font-weight:600}
@@ -64,8 +70,29 @@ label{font-weight:600}
 .bar.correct .bar-label{color:var(--good);font-weight:700}
 .vote{display:block;width:100%;text-align:left;margin:8px 0;padding:14px;font-size:17px}
 .vote.picked{border-color:var(--accent);box-shadow:inset 0 0 0 2px var(--accent);font-weight:600}
-.qa-text{font-size:17px;margin:0 0 10px;white-space:pre-wrap}
-.qa-item.answered{opacity:.5}
+/* audience Q&A */
+.qa-item{display:flex;gap:14px;align-items:flex-start}
+.qa-item.answered{opacity:.55}
+.qa-body{flex:1;min-width:0}
+.qa-text{font-size:17px;margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}
+.voter{display:flex;flex-direction:column;align-items:center;min-width:44px}
+.voter button{padding:2px 10px;border:0;background:none;color:var(--muted);font-size:18px;line-height:1.2}
+.voter button.on.up{color:var(--good)}
+.voter button.on.down{color:var(--bad)}
+.voter .score{font-weight:700;font-size:17px}
+.tally{display:flex;flex-direction:column;align-items:center;min-width:44px;font-size:13px;color:var(--muted)}
+.tally .score{font-size:20px;font-weight:700;color:var(--ink)}
+/* sessions list */
+.sess-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;margin-top:14px}
+.sess{margin:0;display:flex;flex-direction:column;gap:10px}
+.sess .top{display:flex;gap:14px;align-items:flex-start}
+.sess .qr{width:112px;height:112px;flex:none;cursor:zoom-in}
+.sess h2{overflow-wrap:anywhere}
+.sess .url{word-break:break-all}
+.mine{font-size:12px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:.04em}
+.qr-full{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;align-items:center;justify-content:center;z-index:8;cursor:zoom-out;padding:16px}
+.qr-full.on{display:flex}
+.qr-full img{width:min(80vmin,560px);height:auto}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;display:none;z-index:9;max-width:90vw}
 /* projector view */
 #screen.on{display:flex;flex-direction:column;max-width:none;min-height:100vh;padding:24px 48px}
@@ -79,10 +106,12 @@ label{font-weight:600}
 .screen-opt{font-size:clamp(20px,2.6vw,36px);padding:12px 20px;border:2px solid var(--line);border-radius:14px;margin:10px 0;background:var(--card)}
 .screen-opt b{color:var(--accent);margin-right:12px}
 .screen-count{font-size:clamp(16px,1.8vw,26px);color:var(--muted);margin-top:18px}
-.screen-join{text-align:center}
+.screen-join{display:flex;align-items:center;justify-content:center;gap:6vw;flex-wrap:wrap;text-align:center}
 .screen-join .label{font-size:clamp(18px,2.4vw,34px);color:var(--muted);margin:8px 0}
-.screen-join .url{font-size:clamp(28px,4vw,60px);font-weight:700;word-break:break-all}
-.screen-join .code{font-size:clamp(64px,12vw,190px);color:var(--accent)}
+.screen-join .title{font-size:clamp(22px,3vw,44px);font-weight:700;margin-bottom:2vh}
+.screen-join .url{font-size:clamp(26px,3.4vw,54px);font-weight:700;word-break:break-all}
+.screen-join .code{font-size:clamp(56px,9vw,150px);color:var(--accent)}
+.screen-join .qr{width:clamp(200px,30vw,440px);height:auto;padding:0}
 </style>
 </head>
 <body>
@@ -92,7 +121,7 @@ label{font-weight:600}
   <h1>Live Q&amp;A</h1>
   <p class="muted">Polls, quizzes and audience questions for your session.</p>
   <div class="big-choice">
-    <button class="primary" onclick="location.hash='present'">I’m the presenter<small>Set up questions and run the session</small></button>
+    <button class="primary" onclick="location.hash='sessions'">I’m a presenter<small>See all sessions, or create a new one</small></button>
     <button onclick="location.hash='join'">I’m in the audience<small>Join with the code on screen</small></button>
   </div>
 </section>
@@ -109,20 +138,33 @@ label{font-weight:600}
   </form>
 </section>
 
+<!-- All sessions -->
+<section id="sessions" class="view">
+  <button class="link" onclick="location.hash=''">← Home</button>
+  <div class="row spread">
+    <h1>Sessions</h1>
+    <button class="primary" onclick="location.hash='new'">+ New session</button>
+  </div>
+  <p class="muted small">Every session that’s currently running. Sessions you created in this browser are marked <span class="mine">Yours</span> and can be controlled from here.</p>
+  <div id="sess-list" class="sess-grid"></div>
+</section>
+
 <!-- Presenter: create session -->
 <section id="p-start" class="view">
-  <button class="link" onclick="location.hash=''">← Back</button>
+  <button class="link" onclick="location.hash='sessions'">← All sessions</button>
   <h1>New session</h1>
   <form id="start-form" class="card stack">
-    <label for="p-title">Session title</label>
+    <label for="p-title">Session name</label>
     <input type="text" id="p-title" maxlength="100" placeholder="e.g. Designing for Trust — Room B" required>
+    <div id="start-err" class="bad small"></div>
     <button class="primary" type="submit">Create session</button>
   </form>
-  <p class="muted small">You’ll get a code to share with your audience. Your setup is saved in this browser, so run the session from the same browser you set it up in.</p>
+  <p class="muted small">Each session gets its own code and QR code. Names must be different from other running sessions. Your setup is saved in this browser, so run the session from the same browser you set it up in.</p>
 </section>
 
 <!-- Presenter: controls -->
 <section id="control" class="view">
+  <button class="link" onclick="location.hash='sessions'">← All sessions</button>
   <div class="row spread">
     <div>
       <h1 id="c-title"></h1>
@@ -131,13 +173,11 @@ label{font-weight:600}
     <button id="open-screen" class="primary">Open screen view ↗</button>
   </div>
   <div class="card joinbox">
-    <div><div class="muted small">Audience joins at</div><div class="join-url" id="c-url"></div></div>
+    <img class="qr" id="c-qr" alt="QR code to join">
+    <div class="grow"><div class="muted small">Audience joins at</div><div class="join-url" id="c-url"></div></div>
     <div class="code join-code" id="c-code"></div>
   </div>
-  <div class="row spread small">
-    <span id="c-screen" class="muted"></span>
-    <button class="link" id="new-session">Start a new session</button>
-  </div>
+  <div class="small"><span id="c-screen" class="muted"></span></div>
   <div class="tabs">
     <button data-tab="questions" class="on">Polls &amp; quizzes</button>
     <button data-tab="qa" id="tab-qa">Audience Q&amp;A</button>
@@ -186,8 +226,12 @@ label{font-weight:600}
     <input type="text" id="ask-name" maxlength="60" placeholder="Your name (optional — leave blank to stay anonymous)">
     <button class="primary" type="submit">Send question</button>
   </form>
+  <h2 id="pqa-head" hidden style="margin-top:24px">Questions from the audience</h2>
+  <p id="pqa-hint" hidden class="muted small" style="margin:4px 0 0">Vote up the questions you most want answered.</p>
+  <div id="pqa"></div>
 </section>
 
+<div id="qr-full" class="qr-full"><img alt="QR code"></div>
 <div id="toast" class="toast"></div>
 
 <script>
@@ -200,9 +244,29 @@ const store = {
 };
 const LETTERS = 'ABCDE';
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const joinUrl = code => `${location.origin}/#${code}`;
+const joinLabel = code => `${location.host}/#${code}`;
+const qrSrc = code => `/qr.svg?text=${encodeURIComponent(joinUrl(code))}`;
 
 let voter = store.get('qp_voter');
 if (!voter) { voter = crypto.getRandomValues(new Uint32Array(3)).join('-'); store.set('qp_voter', voter); }
+
+// Sessions created in this browser: { CODE: {code, key, title, questions} }
+const owned = {
+  all() {
+    let o = store.get('qp_owned');
+    if (!o) {                       // one-time move from the old single-session storage
+      o = {};
+      const old = store.get('qp_presenter');
+      if (old && old.code) o[old.code] = old;
+      store.set('qp_owned', o); store.del('qp_presenter');
+    }
+    return o;
+  },
+  get(code) { return this.all()[code] || null; },
+  put(p) { const o = this.all(); o[p.code] = p; store.set('qp_owned', o); },
+  drop(code) { const o = this.all(); delete o[code]; store.set('qp_owned', o); }
+};
 
 async function api(path, body) {
   const opts = body === undefined ? {} : { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) };
@@ -222,16 +286,29 @@ function show(id) {
   window.scrollTo(0, 0);
 }
 
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); toast('Link copied'); }
+  catch { prompt('Copy this link:', text); }
+}
+
+function bigQr(code) {
+  const box = $('#qr-full');
+  box.querySelector('img').src = qrSrc(code);
+  box.classList.add('on');
+}
+$('#qr-full').addEventListener('click', () => $('#qr-full').classList.remove('on'));
+
 // Live connection with automatic reconnect.
 let stopStream = null;
 function stream(getUrl, onData, onLost) {
   if (stopStream) stopStream();
   let es, stopped = false, timer;
   const dot = ok => document.querySelectorAll('.dot').forEach(d => d.classList.toggle('off', !ok));
+  const stop = () => { stopped = true; clearTimeout(timer); if (es) es.close(); };
   const open = () => {
     es = new EventSource(getUrl());
     es.onopen = () => dot(true);
-    es.onmessage = e => { dot(true); onData(JSON.parse(e.data)); };
+    es.onmessage = e => { dot(true); onData(JSON.parse(e.data), stop); };
     es.onerror = () => {
       es.close(); dot(false);
       if (stopped) return;
@@ -239,7 +316,7 @@ function stream(getUrl, onData, onLost) {
     };
   };
   open();
-  stopStream = () => { stopped = true; clearTimeout(timer); if (es) es.close(); };
+  stopStream = stop;
 }
 
 function bars(q, reveal) {
@@ -254,62 +331,136 @@ function bars(q, reveal) {
   }).join('') + '</div>';
 }
 
+// Unanswered first, then most votes, then oldest.
+const sortQa = list => [...list].sort((a, b) => (a.answered - b.answered) || (b.score - a.score) || (a.ts - b.ts));
+const askedBy = x => `${x.name ? esc(x.name) : 'Anonymous'} · ${new Date(x.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+
 // ================= Router =================
+let sessTimer = null;
 function route() {
   if (stopStream) { stopStream(); stopStream = null; }
+  clearInterval(sessTimer);
   const h = location.hash.replace(/^#\/?/, '');
-  if (h === 'present') return startPresenter();
-  if (h === 'screen') return startScreen();
+  let m;
+  if (h === 'sessions') return startSessions();
+  if (h === 'new' || h === 'present') { show('p-start'); $('#start-err').textContent = ''; $('#p-title').focus(); return; }
+  if ((m = h.match(/^present\/([A-Za-z0-9]{5})$/))) return startPresenter(m[1].toUpperCase());
+  if ((m = h.match(/^screen\/([A-Za-z0-9]{5})$/))) return startScreen(m[1].toUpperCase());
   if (h === 'join') { show('join'); $('#join-err').textContent = ''; $('#join-code').focus(); return; }
   if (/^[A-Za-z0-9]{5}$/.test(h)) return startParticipant(h.toUpperCase());
   show('home');
 }
 window.addEventListener('hashchange', route);
 
+// ================= All sessions =================
+// Re-registers this browser's sessions (in case the server restarted), then lists every running session.
+async function startSessions() {
+  show('sessions');
+  await Promise.all(Object.values(owned.all()).map(p => ensureSession(p.code).catch(() => {})));
+  await loadSessions();
+  sessTimer = setInterval(loadSessions, 15000);
+}
+
+async function loadSessions() {
+  let list;
+  try { list = (await api('/api/sessions')).sessions; }
+  catch (e) { $('#sess-list').innerHTML = `<p class="bad">${esc(e.message)}</p>`; return; }
+  if (!list.length) {
+    $('#sess-list').innerHTML = '<p class="muted">No sessions running yet. Create one to get a code and QR code for your audience.</p>';
+    return;
+  }
+  $('#sess-list').innerHTML = list.map(s => {
+    const mine = !!owned.get(s.code);
+    return `<div class="card sess">
+      <div class="top">
+        <img class="qr" src="${qrSrc(s.code)}" alt="QR code for ${esc(s.title)}" data-act="qr" data-code="${s.code}" title="Click to enlarge">
+        <div>
+          ${mine ? '<div class="mine">Yours</div>' : ''}
+          <h2>${esc(s.title)}</h2>
+          <div class="code">${s.code}</div>
+          <div class="muted small">${s.people} ${s.people === 1 ? 'person' : 'people'} connected</div>
+        </div>
+      </div>
+      <a class="url small" href="${esc(joinUrl(s.code))}" target="_blank" rel="noopener">${esc(joinLabel(s.code))}</a>
+      <div class="row">
+        <button data-act="copy" data-code="${s.code}">Copy link</button>
+        ${mine ? `<button class="primary" data-act="controls" data-code="${s.code}">Open controls</button>
+                  <button class="danger" data-act="end" data-code="${s.code}">End</button>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+$('#sess-list').addEventListener('click', async e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const { act, code } = b.dataset;
+  if (act === 'qr') return bigQr(code);
+  if (act === 'copy') return copy(joinUrl(code));
+  if (act === 'controls') { location.hash = 'present/' + code; return; }
+  if (act === 'end') {
+    const p = owned.get(code);
+    if (!p || !confirm(`End “${p.title}”? It disappears for everyone, along with its votes and audience questions.`)) return;
+    try { await api(`/api/${code}/end`, { key: p.key }); }
+    catch (err) { if (err.status !== 404) return toast(err.message); }
+    owned.drop(code);
+    loadSessions();
+  }
+});
+
 // ================= Presenter =================
-let P = null;   // saved in this browser: {code, key, title, questions}
+let P = null;   // the session being controlled: {code, key, title, questions}
 let PS = null;  // latest live state from the server
 let editingId = null;
 
 const pApi = (action, body) => api(`/api/${P.code}/${action}`, { ...body, key: P.key });
 
-// Reconnects to the session, or recreates it from this browser's copy if the server restarted.
-async function ensureSession() {
-  P = store.get('qp_presenter') || P;
+// Reconnects to a session, or recreates it from this browser's copy if the server restarted.
+// Returns the (possibly new) code.
+async function ensureSession(code) {
+  const p = owned.get(code);
+  if (!p) throw new Error('Not your session');
   try {
-    const r = await api('/api/session', P);
-    P.code = r.code; P.key = r.key;
+    await api('/api/session', p);
+    return code;
   } catch (e) {
     if (e.status !== 403) throw e;
-    const r = await api('/api/session', { title: P.title, questions: P.questions });
-    P.code = r.code; P.key = r.key;
-    toast('Your join code changed to ' + r.code);
+    const r = await api('/api/session', { title: p.title, questions: p.questions });
+    owned.drop(code);
+    owned.put({ ...p, code: r.code, key: r.key });
+    toast(`The code for “${p.title}” changed to ${r.code}`);
+    return r.code;
   }
-  store.set('qp_presenter', P);
-  renderJoin();
 }
 
-async function startPresenter() {
-  P = store.get('qp_presenter') || P;
-  if (!P) { show('p-start'); $('#p-title').focus(); return; }
-  show('control'); renderJoin();
-  try { await ensureSession(); } catch (e) { toast(e.message); }
-  stream(() => `/api/${P.code}/events?role=presenter&key=${encodeURIComponent(P.key)}`, onPresenterData, ensureSession);
+async function startPresenter(code) {
+  P = owned.get(code);
+  if (!P) { show('control'); location.hash = 'sessions'; toast('That session was created in another browser.'); return; }
+  PS = null;
+  show('control'); renderJoin(); setEditor(null);
+  const reconnect = async () => {
+    const c = await ensureSession(P.code);
+    if (c !== P.code) { location.hash = 'present/' + c; throw new Error('moved'); }
+  };
+  try { await reconnect(); } catch (e) { if (e.message !== 'moved') toast(e.message); else return; }
+  stream(() => `/api/${P.code}/events?role=presenter&key=${encodeURIComponent(P.key)}`, onPresenterData, reconnect);
 }
 
-function onPresenterData(d) {
+function onPresenterData(d, stop) {
+  if (d.ended) { stop(); owned.drop(P.code); location.hash = 'sessions'; toast('That session was ended.'); return; }
   PS = d;
   P.title = d.title;
   P.questions = d.questions.map(({ id, text, type, options, correct }) => ({ id, text, type, options, correct }));
-  store.set('qp_presenter', P);
+  owned.put(P);
   renderControl();
 }
 
 function renderJoin() {
   $('#c-title').textContent = P.title;
   $('#c-code').textContent = P.code;
-  $('#c-url').textContent = `${location.host}/#${P.code}`;
+  $('#c-url').textContent = joinLabel(P.code);
+  $('#c-qr').src = qrSrc(P.code);
 }
+$('#c-qr').addEventListener('click', () => bigQr(P.code));
 
 function screenLabel(d) {
   const c = d.current;
@@ -346,6 +497,7 @@ function qCard(q, i, d) {
 
 function renderControl() {
   const d = PS; if (!d) return;
+  renderJoin();
   const waiting = d.qa.filter(x => !x.answered).length;
   $('#tab-qa').textContent = `Audience Q&A (${waiting})`;
   $('#c-screen').innerHTML = screenLabel(d);
@@ -353,17 +505,19 @@ function renderControl() {
     ? d.questions.map((q, i) => qCard(q, i, d)).join('')
     : '<p class="muted">No questions yet. Add your first poll or quiz below.</p>';
 
-  const items = [...d.qa].sort((a, b) => (a.answered - b.answered) || (a.ts - b.ts));
-  $('#qalist').innerHTML = items.length ? items.map(x => {
+  $('#qalist').innerHTML = d.qa.length ? sortQa(d.qa).map(x => {
     const on = d.current && d.current.kind === 'qa' && d.current.id === x.id;
-    const time = new Date(x.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     return `<div class="card qa-item ${x.answered ? 'answered' : ''}">
-      <p class="qa-text">${esc(x.text)}</p>
-      <div class="row spread">
-        <span class="muted small">${x.name ? esc(x.name) : 'Anonymous'} · ${time}</span>
-        <div class="row">
-          ${on ? '<span class="muted small">● On screen</span>' : `<button data-act="screen-qa" data-id="${x.id}">Show on screen</button>`}
-          <button data-act="answered" data-id="${x.id}">${x.answered ? 'Unmark' : 'Mark answered'}</button>
+      <div class="tally" title="${x.up} up, ${x.down} down"><span class="score">${x.score}</span><span>▲${x.up} ▼${x.down}</span></div>
+      <div class="qa-body">
+        <p class="qa-text">${esc(x.text)}</p>
+        <div class="row spread">
+          <span class="muted small">${askedBy(x)}</span>
+          <div class="row">
+            ${on ? '<span class="muted small">● On screen</span>' : `<button data-act="screen-qa" data-id="${x.id}">Show on screen</button>`}
+            <button data-act="answered" data-id="${x.id}">${x.answered ? 'Unmark' : 'Mark answered'}</button>
+            <button class="danger" data-act="qadelete" data-id="${x.id}">Delete</button>
+          </div>
         </div>
       </div></div>`;
   }).join('') : '<p class="muted">No audience questions yet. They’ll collect here during your session.</p>';
@@ -372,23 +526,17 @@ function renderControl() {
 $('#start-form').addEventListener('submit', async e => {
   e.preventDefault();
   const title = $('#p-title').value.trim();
+  if (!title) return;
+  $('#start-err').textContent = '';
   try {
     const r = await api('/api/session', { title });
-    P = { code: r.code, key: r.key, title, questions: [] };
-    store.set('qp_presenter', P);
-    startPresenter();
-  } catch (err) { toast(err.message); }
+    owned.put({ code: r.code, key: r.key, title: r.title, questions: [] });
+    $('#p-title').value = '';
+    location.hash = 'present/' + r.code;
+  } catch (err) { $('#start-err').textContent = err.message; }
 });
 
-$('#new-session').addEventListener('click', () => {
-  if (!confirm('Start a new session? This clears your current session and its questions from this browser.')) return;
-  store.del('qp_presenter'); P = null; PS = null;
-  if (stopStream) { stopStream(); stopStream = null; }
-  $('#p-title').value = '';
-  startPresenter();
-});
-
-$('#open-screen').addEventListener('click', () => window.open(location.pathname + '#screen', 'liveqa-screen'));
+$('#open-screen').addEventListener('click', () => window.open(`${location.pathname}#screen/${P.code}`, 'liveqa-screen-' + P.code));
 
 document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => {
   document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x === b));
@@ -402,6 +550,7 @@ $('#control').addEventListener('click', async e => {
   try {
     if (act === 'edit') return editQuestion(id);
     if (act === 'delete') { if (confirm('Delete this question?')) await pApi('delete', { id }); }
+    else if (act === 'qadelete') { if (confirm('Delete this audience question? It’s removed for everyone.')) await pApi('qadelete', { id }); }
     else if (act === 'reset') { if (confirm('Reset this question? Its votes are cleared and it goes back to draft.')) await pApi('reset', { id }); }
     else if (act === 'live' || act === 'close' || act === 'answered') await pApi(act, { id });
     else if (act === 'screen-q') await pApi('screen', { current: { kind: 'q', id } });
@@ -473,22 +622,22 @@ $('#qform').addEventListener('submit', async e => {
 });
 
 // ================= Screen view (projector) =================
-function startScreen() {
+function startScreen(code) {
   show('screen');
-  P = store.get('qp_presenter');
-  if (!P) { $('#screen-top').innerHTML = ''; $('#screen-main').innerHTML = '<h1>Open the presenter page in this browser first.</h1>'; return; }
+  P = owned.get(code);
+  if (!P) { $('#screen-top').innerHTML = ''; $('#screen-main').innerHTML = '<h1>Open this session’s controls in this browser first.</h1>'; return; }
   stream(() => `/api/${P.code}/events?role=presenter&key=${encodeURIComponent(P.key)}`, renderScreen,
-         () => { P = store.get('qp_presenter') || P; });
+         () => { P = owned.get(code) || P; });
 }
 
-function renderScreen(d) {
-  const host = esc(location.host);
+function renderScreen(d, stop) {
+  if (d.ended) { stop(); $('#screen-top').innerHTML = ''; $('#screen-main').innerHTML = '<h1>This session has ended.</h1>'; return; }
   const c = d.current;
   const q = c && c.kind === 'q' && d.questions.find(x => x.id === c.id);
   const a = c && c.kind === 'qa' && d.qa.find(x => x.id === c.id);
   const showTop = (q && q.status !== 'draft') || a;
   $('#screen-top').innerHTML = showTop
-    ? `<span>${esc(d.title)}</span><span>Join at <b>${host}</b> · code <b class="code">${d.code}</b></span>` : '';
+    ? `<span>${esc(d.title)}</span><span>Join at <b>${esc(joinLabel(d.code))}</b></span>` : '';
   let html;
   if (q && q.status === 'live') {
     html = `<div class="kicker">${q.type === 'quiz' ? 'Quiz' : 'Poll'} · answer on your phone</div>
@@ -503,9 +652,12 @@ function renderScreen(d) {
       <div class="screen-count">— ${a.name ? esc(a.name) : 'Anonymous'}</div>`;
   } else {
     html = `<div class="screen-join">
-      <div class="label">${esc(d.title)}</div>
-      <div class="label">Go to</div><div class="url">${host}</div>
-      <div class="label">and enter code</div><div class="code">${d.code}</div></div>`;
+      <img class="qr" src="${qrSrc(d.code)}" alt="QR code to join">
+      <div>
+        <div class="title">${esc(d.title)}</div>
+        <div class="label">Scan the code, or go to</div><div class="url">${esc(location.host)}</div>
+        <div class="label">and enter</div><div class="code">${d.code}</div>
+      </div></div>`;
   }
   $('#screen-main').innerHTML = html;
 }
@@ -524,7 +676,9 @@ async function startParticipant(code) {
   show('participant');
   $('#pt-title').textContent = 'Joining…';
   $('#pt-code').textContent = code;
-  $('#plist').innerHTML = '';
+  $('#plist').innerHTML = ''; $('#pqa').innerHTML = '';
+  $('#pqa-head').hidden = $('#pqa-hint').hidden = true;
+  $('#ask-form').hidden = false;
   try {
     const r = await api(`/api/${code}/check`);
     $('#pt-title').textContent = r.title;
@@ -539,17 +693,21 @@ async function startParticipant(code) {
   stream(() => `/api/${code}/events?role=participant&voter=${encodeURIComponent(voter)}`, renderParticipant);
 }
 
-function renderParticipant(d) {
+function renderParticipant(d, stop) {
+  if (d.ended) {
+    stop();
+    $('#plist').innerHTML = '<div class="card">This session has ended. Thanks for taking part!</div>';
+    $('#pqa').innerHTML = ''; $('#ask-form').hidden = true;
+    $('#pqa-head').hidden = $('#pqa-hint').hidden = true;
+    return;
+  }
   $('#pt-title').textContent = d.title;
   const live = d.questions.filter(q => q.status === 'live');
   const closed = d.questions.filter(q => q.status === 'closed').reverse();
-  if (!live.length && !closed.length) {
-    $('#plist').innerHTML = '<div class="card muted">Nothing live right now. When the presenter opens a poll or quiz, it’ll appear here.</div>';
-    return;
-  }
   const badge = q => `<span class="badge ${q.type}">${q.type === 'quiz' ? 'Quiz' : 'Poll'}</span>`;
-  $('#plist').innerHTML =
-    live.map(q => `<div class="card">
+  $('#plist').innerHTML = (!live.length && !closed.length)
+    ? '<div class="card muted">Nothing live right now. When the presenter opens a poll or quiz, it’ll appear here.</div>'
+    : live.map(q => `<div class="card">
       <div class="row spread">${badge(q)}<span class="badge live">Live</span></div>
       <h3>${esc(q.text)}</h3>
       ${q.options.map((o, i) => `<button class="vote ${q.myVote === i ? 'picked' : ''}" data-q="${q.id}" data-o="${i}">${esc(o)}</button>`).join('')}
@@ -566,12 +724,30 @@ function renderParticipant(d) {
       return `<div class="card"><div class="row spread">${badge(q)}<span class="badge">Results</span></div>
         <h3>${esc(q.text)}</h3>${bars(q, true)}${note}</div>`;
     }).join('');
+
+  $('#pqa-head').hidden = $('#pqa-hint').hidden = !d.qa.length;
+  $('#pqa').innerHTML = sortQa(d.qa).map(x => `<div class="card qa-item ${x.answered ? 'answered' : ''}">
+    <div class="voter">
+      <button class="up ${x.myVote === 1 ? 'on' : ''}" data-qa="${x.id}" data-v="${x.myVote === 1 ? 0 : 1}" aria-label="Vote up">▲</button>
+      <span class="score">${x.score}</span>
+      <button class="down ${x.myVote === -1 ? 'on' : ''}" data-qa="${x.id}" data-v="${x.myVote === -1 ? 0 : -1}" aria-label="Vote down">▼</button>
+    </div>
+    <div class="qa-body">
+      <p class="qa-text">${esc(x.text)}</p>
+      <span class="muted small">${askedBy(x)}${x.answered ? ' · <b>Answered</b>' : ''}</span>
+    </div></div>`).join('');
 }
 
 $('#plist').addEventListener('click', async e => {
   const b = e.target.closest('.vote'); if (!b) return;
   b.closest('.card').querySelectorAll('.vote').forEach(x => x.classList.toggle('picked', x === b));
   try { await api(`/api/${PC}/vote`, { id: b.dataset.q, option: Number(b.dataset.o), voter }); }
+  catch (err) { toast(err.message); }
+});
+
+$('#pqa').addEventListener('click', async e => {
+  const b = e.target.closest('[data-qa]'); if (!b) return;
+  try { await api(`/api/${PC}/qavote`, { id: b.dataset.qa, value: Number(b.dataset.v), voter }); }
   catch (err) { toast(err.message); }
 });
 
