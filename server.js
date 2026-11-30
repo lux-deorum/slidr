@@ -1,6 +1,7 @@
 'use strict';
 // Live Q&A — tiny, dependency-free Node server.
-// Holds sessions in memory and pushes live updates with Server-Sent Events.
+// Holds sessions in memory, pushes live updates with Server-Sent Events,
+// and (if DATA_DIR is set) saves sessions to a file so they survive restarts.
 
 const http = require('http');
 const fs = require('fs');
@@ -10,6 +11,9 @@ const QRCode = require('./vendor/qrcode');
 const QRErrorCorrectLevel = require('./vendor/qrcode/QRErrorCorrectLevel');
 
 const PORT = process.env.PORT || 3000;
+const DATA_DIR = process.env.DATA_DIR || '';          // e.g. /var/data on a Render Persistent Disk
+const DATA_FILE = DATA_DIR && path.join(DATA_DIR, 'sessions.json');
+const IDLE_DAYS = 30;                                  // forget sessions untouched for this long
 const INDEX_HTML = fs.readFileSync(path.join(__dirname, 'public', 'index.html'));
 const sessions = new Map();
 
@@ -53,9 +57,9 @@ function cleanQuestion(q) {
   return { text, type, options, correct };
 }
 
-function createSession({ code, key, title, questions }) {
+function createSession(title) {
   const s = {
-    code, key,
+    code: newCode(),
     title: clip(title, 100) || 'Untitled session',
     questions: [],
     qa: [],
@@ -64,11 +68,7 @@ function createSession({ code, key, title, questions }) {
     created: Date.now(),
     touched: Date.now(),
   };
-  for (const q of Array.isArray(questions) ? questions.slice(0, 100) : []) {
-    const c = cleanQuestion(q);
-    if (c) s.questions.push({ id: clip(q.id, 20) || newId(), ...c, status: 'draft', votes: new Map() });
-  }
-  sessions.set(code, s);
+  sessions.set(s.code, s);
   return s;
 }
 
@@ -116,6 +116,40 @@ function participantView(s, voter) {
   };
 }
 
+// ---------- saving to disk (optional) ----------
+
+let saveTimer = null;
+function save() {
+  if (!DATA_FILE || saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    const data = [...sessions.values()].map(s => ({
+      code: s.code, title: s.title, current: s.current, created: s.created, touched: s.touched,
+      questions: s.questions.map(q => ({ ...q, votes: [...q.votes] })),
+      qa: s.qa.map(x => ({ ...x, votes: [...x.votes] })),
+    }));
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(DATA_FILE + '.tmp', JSON.stringify(data));
+      fs.renameSync(DATA_FILE + '.tmp', DATA_FILE);
+    } catch (err) { console.error('Could not save sessions:', err.message); }
+  }, 1000);
+}
+
+function load() {
+  if (!DATA_FILE || !fs.existsSync(DATA_FILE)) return;
+  try {
+    for (const s of JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'))) {
+      sessions.set(s.code, {
+        ...s, clients: new Set(),
+        questions: s.questions.map(q => ({ ...q, votes: new Map(q.votes) })),
+        qa: s.qa.map(x => ({ ...x, votes: new Map(x.votes) })),
+      });
+    }
+    console.log(`Loaded ${sessions.size} session(s) from ${DATA_FILE}`);
+  } catch (err) { console.error('Could not load saved sessions:', err.message); }
+}
+
 // ---------- live updates ----------
 
 function send(c, s) {
@@ -126,6 +160,7 @@ function send(c, s) {
 // who: 'all' = everyone; 'presenter' = presenter screens (+ one voter's own devices if given)
 function notify(s, who, voter) {
   s.touched = Date.now();
+  save();
   for (const c of s.clients) {
     if (who === 'all' || c.role === 'presenter' || (voter && c.voter === voter)) send(c, s);
   }
@@ -133,13 +168,13 @@ function notify(s, who, voter) {
 
 function endSession(s) {
   sessions.delete(s.code);
+  save();
   for (const c of s.clients) { c.res.write('data: {"ended":true}\n\n'); c.res.end(); }
   s.clients.clear();
 }
 
 function openEvents(req, res, s, url) {
   const role = url.searchParams.get('role') === 'presenter' ? 'presenter' : 'participant';
-  if (role === 'presenter' && url.searchParams.get('key') !== s.key) return json(res, 403, { error: 'Not allowed' });
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-cache, no-transform',
@@ -153,13 +188,13 @@ function openEvents(req, res, s, url) {
   req.on('close', () => s.clients.delete(c));
 }
 
-// Keep connections alive through proxies, and forget sessions idle for 2 days.
+// Keep connections alive through proxies, and forget sessions nobody has used in a while.
 setInterval(() => {
   for (const s of sessions.values()) for (const c of s.clients) c.res.write(': ping\n\n');
 }, 25000);
 setInterval(() => {
-  const cutoff = Date.now() - 48 * 3600 * 1000;
-  for (const [code, s] of sessions) if (!s.clients.size && s.touched < cutoff) sessions.delete(code);
+  const cutoff = Date.now() - IDLE_DAYS * 24 * 3600 * 1000;
+  for (const [code, s] of sessions) if (!s.clients.size && s.touched < cutoff) { sessions.delete(code); save(); }
 }, 3600 * 1000);
 
 // ---------- http ----------
@@ -203,7 +238,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(INDEX_HTML);
     }
 
-    // All current sessions (visible to everyone; no presenter keys).
+    // All current sessions.
     if (parts[1] === 'sessions' && parts.length === 2 && req.method === 'GET') {
       const list = [...sessions.values()]
         .sort((a, b) => b.created - a.created)
@@ -211,27 +246,17 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { sessions: list });
     }
 
-    // Create a session, or reconnect/restore one (the presenter's browser keeps a copy of the setup,
-    // so if the server restarted, the session comes back with the same code).
+    // Create a session. Names must be unique among running sessions.
     if (parts[1] === 'session' && parts.length === 2 && req.method === 'POST') {
       const b = await readBody(req);
-      const code = clip(b.code, 10).toUpperCase();
-      const existing = code && sessions.get(code);
-      if (existing) {
-        if (existing.key !== b.key) return json(res, 403, { error: 'That code belongs to another session.' });
-        return json(res, 200, { code, key: existing.key, title: existing.title });
-      }
-      if (code && /^[A-Z2-9]{5}$/.test(code) && typeof b.key === 'string' && b.key.length >= 16) {
-        const s = createSession({ code, key: clip(b.key, 64), title: b.title, questions: b.questions });
-        return json(res, 200, { code, key: s.key, title: s.title, restored: true });
-      }
       const title = clip(b.title, 100);
       if (!title) throw new Error('Give your session a name.');
       if ([...sessions.values()].some(x => sameName(x.title, title))) {
         return json(res, 409, { error: `A session named “${title}” already exists. Pick another name.` });
       }
-      const s = createSession({ code: newCode(), key: crypto.randomBytes(16).toString('hex'), title, questions: b.questions });
-      return json(res, 200, { code: s.code, key: s.key, title: s.title });
+      const s = createSession(title);
+      save();
+      return json(res, 200, { code: s.code, title: s.title });
     }
 
     const s = sessions.get(clip(parts[1], 10).toUpperCase());
@@ -243,45 +268,40 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== 'POST') return json(res, 405, { error: 'Method not allowed' });
 
     const b = await readBody(req);
-
-    // ----- audience actions -----
-    if (action === 'vote') {
-      const q = s.questions.find(x => x.id === b.id);
-      if (!q || q.status !== 'live') return json(res, 409, { error: 'Voting is closed for this question.' });
-      const option = Number(b.option);
-      const voter = clip(b.voter, 64);
-      if (!voter || !Number.isInteger(option) || option < 0 || option >= q.options.length) throw new Error('Invalid vote');
-      q.votes.set(voter, option);
-      notify(s, 'presenter', voter);
-      return json(res, 200, { ok: true });
-    }
-
-    if (action === 'ask') {
-      const text = clip(b.text, 500);
-      if (!text) throw new Error('Your question is empty.');
-      if (s.qa.length >= 2000) return json(res, 429, { error: 'This session has reached its question limit.' });
-      s.qa.push({ id: newId(), text, name: clip(b.name, 60), answered: false, ts: Date.now(), votes: new Map() });
-      notify(s, 'all');
-      return json(res, 200, { ok: true });
-    }
-
-    if (action === 'qavote') {
-      const item = s.qa.find(x => x.id === b.id);
-      if (!item) return json(res, 404, { error: 'That question was removed.' });
-      const voter = clip(b.voter, 64);
-      const value = Number(b.value);
-      if (!voter || ![1, -1, 0].includes(value)) throw new Error('Invalid vote');
-      if (value === 0) item.votes.delete(voter); else item.votes.set(voter, value);
-      notify(s, 'all');
-      return json(res, 200, { ok: true });
-    }
-
-    // ----- presenter actions -----
-    if (b.key !== s.key) return json(res, 403, { error: 'Not allowed' });
     const q = s.questions.find(x => x.id === b.id);
+    const item = s.qa.find(x => x.id === b.id);
     const isCurrent = id => s.current && s.current.id === id;
 
     switch (action) {
+      // ----- audience actions -----
+      case 'vote': {
+        if (!q || q.status !== 'live') return json(res, 409, { error: 'Voting is closed for this question.' });
+        const option = Number(b.option);
+        const voter = clip(b.voter, 64);
+        if (!voter || !Number.isInteger(option) || option < 0 || option >= q.options.length) throw new Error('Invalid vote');
+        q.votes.set(voter, option);
+        notify(s, 'presenter', voter);
+        break;
+      }
+      case 'ask': {
+        const text = clip(b.text, 500);
+        if (!text) throw new Error('Your question is empty.');
+        if (s.qa.length >= 2000) return json(res, 429, { error: 'This session has reached its question limit.' });
+        s.qa.push({ id: newId(), text, name: clip(b.name, 60), answered: false, ts: Date.now(), votes: new Map() });
+        notify(s, 'all');
+        break;
+      }
+      case 'qavote': {
+        if (!item) return json(res, 404, { error: 'That question was removed.' });
+        const voter = clip(b.voter, 64);
+        const value = Number(b.value);
+        if (!voter || ![1, -1, 0].includes(value)) throw new Error('Invalid vote');
+        if (value === 0) item.votes.delete(voter); else item.votes.set(voter, value);
+        notify(s, 'all');
+        break;
+      }
+
+      // ----- presenter actions -----
       case 'save': {
         const c = cleanQuestion(b.question);
         if (!c) throw new Error('A question needs text and at least 2 options.');
@@ -321,21 +341,17 @@ const server = http.createServer(async (req, res) => {
         if (isCurrent(q.id)) s.current = null;
         notify(s, 'all');
         break;
-      case 'answered': {
-        const item = s.qa.find(x => x.id === b.id);
+      case 'answered':
         if (!item) throw new Error('Question not found');
         item.answered = !item.answered;
         notify(s, 'all');
         break;
-      }
-      case 'qadelete': {
-        const item = s.qa.find(x => x.id === b.id);
+      case 'qadelete':
         if (!item) throw new Error('Question not found');
         s.qa = s.qa.filter(x => x !== item);
         if (isCurrent(item.id)) s.current = null;
         notify(s, 'all');
         break;
-      }
       case 'screen': {
         const c = b.current;
         if (!c) s.current = null;
@@ -357,4 +373,5 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => console.log(`Live Q&A running on http://localhost:${PORT}`));
+load();
+server.listen(PORT, () => console.log(`Live Q&A running on http://localhost:${PORT}` + (DATA_FILE ? ` (saving to ${DATA_FILE})` : '')));
